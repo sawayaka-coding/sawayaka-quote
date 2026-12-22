@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html>
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<meta name="format-detection" content="telephone=no, email=no, address=no, date=no">
+<?
+  var d = data, quo = d.quo, co = d.company, calc = d.calc;
+  function yen(n) { n = Number(n) || 0; return n.toLocaleString('ja-JP'); }
+  function jdate(s) {
+    if (!s) return '';
+    var p = String(s).split('-');
+    return p.length === 3 ? p[0] + '年' + Number(p[1]) + '月' + Number(p[2]) + '日' : s;
+  }
+  // 全角を1、半角を0.5と数えた文字数
+  function width(s) {
+    return String(s || '').split('').reduce(function (a, c) { return a + (/[\x20-\x7e\uff61-\uff9f]/.test(c) ? 0.5 : 1); }, 0);
+  }
+  var title = co['見積書タイトル'] || '見積書';
+  var honor = quo['敬称'] || '御中';
+  // 税率が1種類なら合計欄に、混ざっているときは明細ごとに税率を出す
+  var mixed = calc.breakdown.length > 1;
+  var nameChars = mixed ? 21 : 24, noteChars = 11;
+
+  // 明細をページに分ける（Excelの見積書と同じく1ページ目は20行。長い品名は折り返す分も数える）
+  var FIRST = 20, NEXT = 30;
+  var pages = [{ lines: [], used: 0, max: FIRST }];
+  d.lines.forEach(function (l) {
+    var h = Math.max(1, Math.ceil(width(l['品名']) / nameChars), Math.ceil(width(l['備考']) / noteChars));
+    var cur = pages[pages.length - 1];
+    if (cur.lines.length && cur.used + h > cur.max) {
+      cur = { lines: [], used: 0, max: NEXT };
+      pages.push(cur);
+    }
+    cur.lines.push(l);
+    cur.used += h;
+  });
+?>
+<style>
+  @page { size: A4 portrait; margin: 12mm 14mm; }
+  * { box-sizing: border-box; }
+  body { font-family: "Noto Sans JP", "Hiragino Kaku Gothic ProN", "Yu Gothic", "Meiryo", sans-serif; font-size: 10.5pt; color: #222; margin: 0;
+         -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .page { width: 182mm; margin: 0 auto; position: relative; }
+  .break { page-break-before: always; }
+  table { border-collapse: collapse; width: 100%; }
+  td { vertical-align: top; }
+  h1 { text-align: center; font-size: 22pt; letter-spacing: 0.5em; text-indent: 0.5em; margin: 1mm 0 6mm; font-weight: bold; }
+  a, a[href^="tel"], a[href^="mailto"] { color: inherit !important; text-decoration: none !important; }
+  .meta { text-align: right; line-height: 1.6; }
+  .to-name { font-size: 14pt; border-bottom: 1px solid #333; padding: 1mm 0; }
+  .to-person { font-size: 11.5pt; padding: 2mm 4mm 0 0; text-align: right; }
+  .subject { margin-top: 3mm; font-size: 11pt; }
+  .greet { margin-top: 5mm; line-height: 1.6; white-space: pre-wrap; }
+  .issuer { width: auto; margin-left: auto; }
+  .issuer td { padding: 0; line-height: 1.55; }
+  .issuer .name { font-size: 12pt; font-weight: bold; }
+  .limit { margin: 5mm 0 3mm; font-size: 11pt; }
+  .limit span { display: inline-block; border-bottom: 1px solid #333; padding: 0 4mm 0.5mm 2mm; min-width: 50mm; }
+
+  .grid th, .grid td { border: 1px solid #333; padding: 0 2mm; font-size: 10pt; line-height: 5mm; height: 7mm; vertical-align: middle; }
+  .grid th { background: #d9d9d9; font-weight: normal; }
+  .grid tr { page-break-inside: avoid; }
+  .num { text-align: right; white-space: nowrap; }
+  .c { text-align: center; }
+  .sum { margin-top: -1px; }
+  .sum td { border: 1px solid #333; padding: 0 2mm; height: 9mm; vertical-align: middle; font-size: 10.5pt; white-space: nowrap; }
+  .sum td.k { background: #d9d9d9; text-align: center; }
+  .sum td.big { font-size: 13pt; font-weight: bold; }
+  .bd { width: auto; margin: 2mm 0 0 auto; }
+  .bd td { padding: 0.3mm 0 0.3mm 6mm; font-size: 9.5pt; text-align: right; }
+  .note { margin-top: 4mm; white-space: pre-wrap; }
+  .stamp { position: absolute; top: 40mm; left: 55mm; font-size: 40pt; color: rgba(200,0,0,0.35); border: 6px solid rgba(200,0,0,0.35); padding: 2mm 8mm; transform: rotate(-15deg); }
+
+  .toolbar { position: fixed; top: 0; left: 0; right: 0; background: #2e7d32; padding: 8px; text-align: center; z-index: 10; }
+  .toolbar button { font-size: 15px; padding: 8px 18px; margin: 0 4px; border: 0; border-radius: 6px; background: #fff; color: #2e7d32; }
+  .spacer { height: 52px; }
+  @media print { .toolbar, .spacer { display: none; } }
+</style>
+</head>
+<body>
+<? if (!forPdf) { ?>
+<div class="toolbar">
+  <button onclick="window.print()">印刷 / PDF保存</button>
+  <? if (standalone) { ?>
+  <button onclick="window.close()">閉じる</button>
+  <? } else { ?>
+  <a href="<?= appUrl ?>" target="_top"><button>一覧に戻る</button></a>
+  <? } ?>
+</div>
+<div class="spacer"></div>
+<? } ?>
+
+<? pages.forEach(function (pg, pi) { var last = pi === pages.length - 1; ?>
+<div class="page<?= pi ? ' break' : '' ?>">
+  <? if (pi === 0) { ?>
+  <? if (quo['状況'] === '取消') { ?><div class="stamp">取 消</div><? } ?>
+  <div class="meta">
+    <div>発行日：<?= jdate(quo['見積日']) ?></div>
+    <div>見積書番号：<?= quo['見積番号'] ?></div>
+  </div>
+  <h1><?= title ?></h1>
+  <table>
+    <tr>
+      <td style="width:54%">
+        <div class="to-name"><?= quo['顧客名'] ?>　<?= honor ?></div>
+        <? if (d.person) { ?><div class="to-person">（<?= d.person ?> 様）</div><? } ?>
+        <? if (quo['件名']) { ?><div class="subject">件名：<?= quo['件名'] ?></div><? } ?>
+        <? if (co['挨拶文']) { ?><div class="greet"><?= co['挨拶文'] ?></div><? } ?>
+      </td>
+      <td style="width:46%">
+        <table class="issuer"><tr><td>
+          <div class="name"><?= co['会社名'] || '' ?></div>
+          <? if (co['郵便番号']) { ?><div>〒<?= co['郵便番号'] ?></div><? } ?>
+          <? if (co['住所']) { ?><div><?= co['住所'] ?></div><? } ?>
+          <? if (co['住所2']) { ?><div><?= co['住所2'] ?></div><? } ?>
+          <? if (co['電話']) { ?><div>TEL：<?= co['電話'] ?></div><? } ?>
+          <? if (co['FAX']) { ?><div>FAX：<?= co['FAX'] ?></div><? } ?>
+          <? if (co['メール']) { ?><div><?= co['メール'] ?></div><? } ?>
+          <? if (co['代表者']) { ?><div><?= co['代表者'] ?></div><? } ?>
+        </td></tr></table>
+      </td>
+    </tr>
+  </table>
+  <? if (quo['有効期限']) { ?><div class="limit">本見積書有効期限<span><?= quo['有効期限'] ?></span></div><? } else { ?><div class="limit"></div><? } ?>
+  <? } else { ?>
+  <table style="margin-bottom:3mm">
+    <tr><td><?= quo['顧客名'] ?>　<?= honor ?></td><td class="num">見積書番号：<?= quo['見積番号'] ?>　（<?= pi + 1 ?>／<?= pages.length ?>ページ）</td></tr>
+  </table>
+  <? } ?>
+
+  <table class="grid">
+    <tr>
+      <th>商品名</th><th style="width:10%">数　量</th><th style="width:14%">単　価</th><th style="width:15%">金　額</th>
+      <? if (mixed) { ?><th style="width:8%">税率</th><? } ?>
+      <th style="width:23%">備　考</th>
+    </tr>
+    <? pg.lines.forEach(function (l) { ?>
+    <tr>
+      <td><?= l['品名'] ?></td>
+      <td class="num"><?= l['数量'] === '' ? '' : yen(l['数量']) ?></td>
+      <td class="num"><?= l['単価'] === '' ? '' : '¥' + yen(l['単価']) ?></td>
+      <td class="num">¥<?= yen(l['金額']) ?></td>
+      <? if (mixed) { ?><td class="c"><?= l['税率'] ?>%</td><? } ?>
+      <td><?= l['備考'] ?></td>
+    </tr>
+    <? }); ?>
+    <? for (var i = pg.used; pi === 0 && last && i < FIRST; i++) { ?>
+    <tr><td>&nbsp;</td><td></td><td></td><td></td><? if (mixed) { ?><td></td><? } ?><td></td></tr>
+    <? } ?>
+  </table>
+
+  <? if (last) { ?>
+  <table class="sum">
+    <tr>
+      <td class="k" style="width:11%">合　計</td>
+      <td class="k" style="width:9%">税　抜</td><td class="num">¥<?= yen(calc.subtotal) ?></td>
+      <td class="k" style="width:17%">消費税<?= mixed || !calc.breakdown.length ? '' : '（' + calc.breakdown[0].rate + '%）' ?></td><td class="num">¥<?= yen(calc.tax) ?></td>
+      <td class="k" style="width:9%">総　額</td><td class="num big" style="width:21%">¥<?= yen(calc.total) ?></td>
+    </tr>
+  </table>
+  <? if (mixed) { ?>
+  <table class="bd">
+    <? calc.breakdown.forEach(function (b) { ?>
+    <tr><td><?= b.rate ?>%対象　¥<?= yen(b.base) ?></td><td>消費税　¥<?= yen(b.tax) ?></td></tr>
+    <? }); ?>
+  </table>
+  <? } ?>
+  <? if (quo['備考']) { ?><div class="note">備考：<?= quo['備考'] ?></div><? } ?>
+  <? } else { ?>
+  <div class="num" style="margin-top:2mm">次ページへ続く</div>
+  <? } ?>
+</div>
+<? }); ?>
+
+<? if (autoPrint) { ?><script>window.addEventListener('load', function(){ setTimeout(function(){ window.print(); }, 400); });</script><? } ?>
+</body>
+</html>
