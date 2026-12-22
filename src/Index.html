@@ -90,6 +90,15 @@
   nav button { background: transparent; color: #e3eefa; border: 0; min-height: 36px; }
   nav button.active { background: rgba(255,255,255,.2); color: #fff; font-weight: bold; }
 
+  /* もう一方のシステムへ切り替えるボタン：広い画面では右端、狭い画面ではタイトルの右 */
+  .switch { order: 3; margin-left: auto; display: inline-flex; align-items: center; min-height: 40px; padding: 4px 14px; border: 1px solid rgba(255,255,255,.75);
+            border-radius: 20px; color: #fff; text-decoration: none; font-size: 14px; font-weight: bold; white-space: nowrap; }
+  .switch:hover, .switch:active { background: rgba(255,255,255,.2); }
+  @media (max-width: 860px) {
+    .switch { order: 0; }
+    nav { flex: 1 1 100%; min-width: 0; }
+  }
+
   main { max-width: 1200px; margin: 0 auto; padding: 12px; }
   h2 { margin: 6px 0 10px; font-size: 19px; }
   h3 { margin: 16px 0 8px; font-size: 16px; }
@@ -173,6 +182,7 @@
 <body>
   <header class="topbar">
     <div class="brand">さわやか見積書</div>
+    <a class="switch" id="btnSwitch" href="https://sawayaka-coding.github.io/sawayaka-invoice/" title="請求書システムに切り替え">⇄ 請求書へ</a>
     <nav id="nav">
       <button data-view="list" class="active">見積書</button>
       <button data-view="sales">見積集計</button>
@@ -498,6 +508,11 @@
       if (v === 'items') renderMaster('items');
       if (v === 'settings') loadSettings();
     });
+  });
+  // もう一方のシステムへ移る前に、保存していない変更を確認（iPhone・iPadでは beforeunload が働かないため）
+  $('btnSwitch').addEventListener('click', function (e) {
+    if (S.dirty && !confirm('保存していない変更があります。破棄して移動してよいですか？')) { e.preventDefault(); return; }
+    S.dirty = false;
   });
   window.addEventListener('beforeunload', function (e) { if (S.dirty) { e.preventDefault(); e.returnValue = ''; } });
 
